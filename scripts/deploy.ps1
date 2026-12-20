@@ -96,7 +96,8 @@ if ($blockedServices.Count -gt 0) {
     Write-Host 'The project uses services listed as supported in the new AWS Free Tier experience: API Gateway, CloudFront, DynamoDB, S3, CloudFormation and Lambda.' -ForegroundColor Yellow
     Write-Host 'Changing the application architecture to another AWS service will not fix an account-level NotSignedUp / OptInRequired / SubscriptionRequiredException response.' -ForegroundColor Yellow
     Write-Host 'Complete the AWS account/service activation process or contact AWS Account and Billing Support. Do not upgrade the plan just to bypass this error.' -ForegroundColor Yellow
-    throw 'AWS service-access preflight failed. No project resources were created or changed.'
+    Write-Host 'Stopped safely. No project resources were created or changed.' -ForegroundColor Yellow
+    exit 2
 }
 
 Write-Host ''
