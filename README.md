@@ -56,12 +56,27 @@ npm run build
 
 ## Deploy to AWS
 
-1. Use an authenticated AWS CLI/CloudShell session in your own account. Mumbai is `ap-south-1` by default.
-2. Ensure AWS CLI, AWS SAM CLI, Node.js 22+ and npm are available.
-3. Review `template.yaml`, `web.yaml`, and `scripts/deploy.sh` before running anything.
-4. Run `./scripts/deploy.sh`. The script checks the active AWS identity, asks for explicit confirmation, deploys the API stack, builds the frontend with the API URL, creates the private S3 + CloudFront stack and uploads the frontend.
-5. Run `./scripts/verify-deployment.sh` to check API health and print the web URL.
-6. During deployment, the script offers to seed clearly synthetic Jaipur demonstration records into the new tables. You can skip this and run `node scripts/seed-demo.mjs` later.
+### Windows PowerShell
+
+1. Authenticate your AWS CLI session first and confirm it with `aws sts get-caller-identity --region ap-south-1`.
+2. Ensure AWS CLI, AWS SAM CLI, Node.js 24 and npm are available in PowerShell.
+3. Review `template.yaml`, `web.yaml`, and `scripts/deploy.ps1` before running anything.
+4. From the project root, run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1
+```
+
+The Windows script runs frontend tests/build, builds and deploys the API stack, offers to seed clearly synthetic Jaipur demo data, builds the frontend with the deployed API URL, creates the private S3 + CloudFront stack, and uploads the frontend. It asks for an explicit confirmation before creating AWS resources.
+
+### Linux, macOS or Git Bash
+
+1. Use an authenticated AWS CLI session in your own account. Mumbai is `ap-south-1` by default.
+2. Ensure AWS CLI, AWS SAM CLI, Node.js and npm are available in the shell PATH.
+3. Review `template.yaml`, `web.yaml`, and `scripts/deploy.sh`.
+4. Run `bash ./scripts/deploy.sh`.
+
+Run `./scripts/verify-deployment.sh` to check API health and print the web URL. The deployment creates billable AWS resources; check current pricing and account credits before proceeding.
 
 The deployment creates an API Gateway HTTP API, Lambda function, three DynamoDB tables, CloudWatch log group(s), one S3 bucket, one CloudFront distribution and related IAM/CloudFormation resources. AWS charges may apply, especially for CloudFront requests/data transfer and resources retained after deletion. Check current AWS pricing and your account's free-tier/credit eligibility before deployment.
 
