@@ -1,6 +1,5 @@
 flowchart TB
-  U[Coordinator / Shelter / Volunteer] --> CF[CloudFront HTTPS]
-  CF --> S3[Private S3 frontend bucket]
+  U[Coordinator / Shelter / Volunteer] --> S3W[Public S3 Static Website - HTTP only]
   U --> APIGW[API Gateway HTTP API]
   APIGW --> L[Node.js Lambda]
   L --> N[(DynamoDB Needs)]
@@ -12,4 +11,4 @@ flowchart TB
   SAM -. provisions .-> N
   SAM -. provisions .-> I
   SAM -. provisions .-> D
-  SAM -. provisions .-> CF
+  CFN[CloudFormation] -. provisions public website bucket .-> S3W
