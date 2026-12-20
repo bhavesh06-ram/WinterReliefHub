@@ -56,6 +56,18 @@ npm run build
 
 ## Deploy to AWS
 
+### AWS account-plan compatibility
+
+The deployment uses Amazon API Gateway, AWS Lambda, DynamoDB, Amazon S3, CloudFront, CloudFormation and CloudWatch. These core services are listed in AWS's supported-services list for the new AWS Free Tier experience; the project does not depend on a paid-plan-only AWS service.
+
+A signup credit balance does not identify the selected account plan: both Free and Paid account plans receive signup credits. A Paid account plan can incur standard pay-as-you-go charges when eligible usage exceeds credits or when credits do not apply. Check the current plan and credits before deploying.
+
+The Windows deployment script now runs read-only checks for the account plan and access to CloudFormation, Lambda, DynamoDB, S3, API Gateway and CloudFront before installing packages or building the project. If AWS returns `NotSignedUp`, `OptInRequired` or `SubscriptionRequiredException`, the script stops before creating resources. This is an AWS account/service-access issue, not a reason to replace the application's supported services with a different architecture.
+
+Official references:
+- [AWS supported services for the new signup experience](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html)
+- [Choosing an AWS Free Tier account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
+
 ### Windows PowerShell
 
 1. Authenticate your AWS CLI session first and confirm it with `aws sts get-caller-identity --region ap-south-1`.
