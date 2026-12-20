@@ -1,6 +1,14 @@
 flowchart TB
-  U[Coordinator / Shelter / Volunteer] --> S3W[Public S3 Static Website - HTTP only]
-  U --> APIGW[API Gateway HTTP API]
+  S[Shelter representative] --> SP[/"Shelter Portal<br/>/shelter"/]
+  C[Donation-centre operator] --> DP[/"Donation Centre Portal<br/>/donation-centre"/]
+  R[Relief coordinator] --> CP[/"Coordinator Portal<br/>/coordinator"/]
+  SP --> WEB[Public S3 Static Website<br/>HTTP only]
+  DP --> WEB
+  CP --> WEB
+  WEB -->|Browser API requests| APIGW[API Gateway HTTP API]
+  S -->|Shared API data| APIGW
+  C -->|Shared API data| APIGW
+  R -->|Shared API data| APIGW
   APIGW --> L[Node.js Lambda]
   L --> N[(DynamoDB Needs)]
   L --> I[(DynamoDB Inventory)]
@@ -11,4 +19,4 @@ flowchart TB
   SAM -. provisions .-> N
   SAM -. provisions .-> I
   SAM -. provisions .-> D
-  CFN[CloudFormation] -. provisions public website bucket .-> S3W
+  CFN[CloudFormation] -. provisions public website bucket .-> WEB
