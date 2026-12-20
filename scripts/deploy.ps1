@@ -64,30 +64,29 @@ $serviceChecks = @(
     @{ Name = 'CloudFront';     Args = @('cloudfront', 'list-distributions', '--max-items', '1', '--output', 'json') }
 )
 $blockedServices = @()
+$AwsExe = (Get-Command aws -ErrorAction Stop).Source
 foreach ($check in $serviceChecks) {
-    $awsArgs = $check.Args
-    # In Windows PowerShell 5.1, native stderr can become a terminating
-    # NativeCommandError when ErrorActionPreference is Stop. Redirect stderr
-    # to a temporary file so expected access-denied probes can be evaluated.
+    $stdoutFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stdout.txt')
     $stderrFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stderr.txt')
     try {
-        $probeOutput = & aws @awsArgs 2> $stderrFile
-        $probeExitCode = $LASTEXITCODE
+        # Run AWS CLI as a child process. This keeps native stderr outside the
+        # Windows PowerShell 5.1 error stream, even when ErrorActionPreference=Stop.
+        $process = Start-Process -FilePath $AwsExe -ArgumentList $check.Args -PassThru -Wait -NoNewWindow -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+        $stdoutText = ''
         $stderrText = ''
-        if (Test-Path $stderrFile) {
-            $stderrText = (Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue)
-        }
+        if (Test-Path $stdoutFile) { $stdoutText = Get-Content -Path $stdoutFile -Raw -ErrorAction SilentlyContinue }
+        if (Test-Path $stderrFile) { $stderrText = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue }
 
-        if ($probeExitCode -eq 0) {
+        if ($process.ExitCode -eq 0) {
             Write-Host "  OK  $($check.Name)" -ForegroundColor Green
         } else {
-            $detail = (($stderrText + [Environment]::NewLine + ($probeOutput | Out-String)).Trim())
-            if (-not $detail) { $detail = "AWS CLI exited with code $probeExitCode and returned no error text." }
+            $detail = ($stderrText + [Environment]::NewLine + $stdoutText).Trim()
+            if (-not $detail) { $detail = "AWS CLI exited with code $($process.ExitCode) and returned no error text." }
             Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
             $blockedServices += $check.Name
         }
     } finally {
-        Remove-Item -Path $stderrFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
     }
 }
 if ($blockedServices.Count -gt 0) {
