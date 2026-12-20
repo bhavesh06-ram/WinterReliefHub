@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, Boxes, CheckCircle2, ChevronRight,
-  ClipboardList, HeartHandshake, Home, MapPin, Package, Plus, RefreshCw,
-  ShieldCheck, Truck, X,
+  Activity, ArrowRight, ArrowUpRight, Boxes, Building2, CheckCircle2, ChevronRight,
+  ClipboardCheck, ClipboardList, HeartHandshake, Home, Info, MapPin, Package, Plus, RefreshCw,
+  ShieldCheck, Truck, UserRound, Warehouse, X,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from './api';
@@ -72,6 +72,17 @@ export default function App() {
     Available: Math.max(0, item.quantity - item.reserved),
     Reserved: item.reserved,
   }));
+  const shelterSuggestions = Array.from(new Set(needs.map((need) => need.shelter))).sort();
+  const areaSuggestions = Array.from(new Set([
+    ...needs.map((need) => need.area),
+    ...stock.map((item) => item.area),
+    'Mansarovar', 'Sanganer', 'Jhotwara', 'Malviya Nagar', 'Vaishali Nagar',
+    'Civil Lines', 'Tonk Road', 'Jagatpura', 'Vidhyadhar Nagar',
+  ])).sort();
+  const donationCentreSuggestions = Array.from(new Set(stock.map((item) => item.centre))).sort();
+  const volunteerSuggestions = Array.from(new Set(
+    deliveries.map((item) => item.volunteer).filter((name) => name !== 'Unassigned'),
+  )).sort();
 
   function updateLocal(mutator: (previous: DashboardData) => DashboardData) {
     setData((previous) => ({ ...mutator(previous), source: mode }));
@@ -213,8 +224,19 @@ export default function App() {
 
         <main className="main-content">
           <div className="page-heading">
-            <div><div className="eyebrow">Winter response · Operations</div><h2>{tab === 'Overview' ? 'Good evening, coordinator.' : tab}</h2><p>{tab === 'Overview' ? 'A clear view of community needs, available warmth and last-mile delivery.' : tab === 'Requests' ? 'Prioritize shortages transparently and allocate available aid.' : tab === 'Inventory' ? 'Track donated items and stock committed to requests.' : 'Coordinate volunteers and verify the handoff of every delivery.'}</p></div>
-            <button className="primary-button" onClick={() => { if (tab === 'Inventory') setModal('stock'); else setModal('request'); }}><Plus size={15} />{tab === 'Inventory' ? 'Add donation' : 'New request'}</button>
+            <div className="page-heading-copy">
+              <div className="eyebrow">Winter response · Operations workspace</div>
+              <h2>{tab === 'Overview' ? 'Winter relief command centre' : tab === 'Requests' ? 'Shelter requests' : tab === 'Inventory' ? 'Donation inventory' : 'Volunteer dispatch'}</h2>
+              <p>{tab === 'Overview' ? 'See what is needed, what is available and where each delivery stands.' : tab === 'Requests' ? 'Review incoming shelter shortages and reserve matching aid.' : tab === 'Inventory' ? 'Record incoming donations and track unreserved stock.' : 'Assign volunteers, confirm collection and verify shelter handoffs.'}</p>
+              <div className="responsibility-note">
+                <span className="responsibility-tag">WHO USES THIS</span>
+                <div>
+                  <strong>{tab === 'Overview' ? 'Relief coordinator' : tab === 'Requests' ? 'Shelter representative + relief coordinator' : tab === 'Inventory' ? 'Donation-centre operator / warehouse team' : 'Volunteer + relief coordinator'}</strong>
+                  <span>{tab === 'Overview' ? 'Reviews the full operation, checks the priority queue and follows progress.' : tab === 'Requests' ? 'The shelter shares its shortage; the coordinator reviews details and allocates aid.' : tab === 'Inventory' ? 'Records donated blankets, jackets and winter kits so stock can be allocated.' : 'The volunteer accepts the task and confirms pickup; the receiving shelter verifies handoff.'}</span>
+                </div>
+              </div>
+            </div>
+            {tab !== 'Deliveries' && <button className="primary-button" onClick={() => { if (tab === 'Inventory') setModal('stock'); else setModal('request'); }}><Plus size={15} />{tab === 'Inventory' ? 'Record donation' : tab === 'Requests' ? 'Create request' : 'New shelter request'}</button>}
           </div>
 
           <section className="stats-grid">
@@ -223,6 +245,27 @@ export default function App() {
             <StatCard label="Active deliveries" value={String(activeDeliveries).padStart(2, '0')} note="In volunteer workflow" icon={<Truck size={16} />} />
             <StatCard label="Aid units delivered" value={String(deliveredUnits)} note="Verified demo handoffs" icon={<CheckCircle2 size={16} />} />
           </section>
+
+          {tab === 'Overview' && <section className="panel role-guide">
+            <div className="role-guide-head">
+              <div>
+                <div className="eyebrow">ONE SHARED WORKSPACE</div>
+                <h3>Four responsibilities. One coordinated workflow.</h3>
+                <p>Each person has a clear part to play. The coordinator keeps the full operation moving.</p>
+              </div>
+              <span className="shared-console-pill"><ShieldCheck size={13} /> Shared demo console</span>
+            </div>
+            <div className="role-grid">
+              <RoleCard step="01" title="Shelter representative" description="Shares the shelter name, location, item shortage, quantity and urgency." tone="shelter-role" icon={<Building2 size={19} />} />
+              <RoleCard step="02" title="Relief coordinator" description="Reviews the priority queue, checks stock and allocates suitable donations." tone="coord-role" icon={<ClipboardCheck size={19} />} />
+              <RoleCard step="03" title="Donation-centre operator" description="Records incoming blankets, jackets and winter kits with their available quantity." tone="stock-role" icon={<Warehouse size={19} />} />
+              <RoleCard step="04" title="Volunteer" description="Takes an assigned delivery, confirms collection and completes the handoff." tone="volunteer-role" icon={<UserRound size={19} />} />
+            </div>
+            <div className="workflow-note">
+              <b>WORKFLOW</b><span>Need reported</span><ArrowRight size={14} /><span>Coordinator prioritizes</span><ArrowRight size={14} /><span>Stock reserved</span><ArrowRight size={14} /><span>Volunteer delivers</span><ArrowRight size={14} /><span>Shelter verifies</span>
+            </div>
+            <div className="role-disclaimer"><Info size={14} /> Prototype note: all four responsibilities are currently handled inside this one shared console. Separate logins and role permissions are not implemented yet.</div>
+          </section>}
 
           {tab === 'Overview' && <div className="content-grid">
             <div>
@@ -233,7 +276,7 @@ export default function App() {
               </section>
               <section className="panel">
                 <div className="panel-head"><div><h3>Inventory at a glance</h3><div className="sub">Available versus committed aid units</div></div><button className="text-button" onClick={() => setTab('Inventory')}>Manage <ArrowUpRight size={12} /></button></div>
-                <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData} barGap={7}><CartesianGrid stroke="#304438" strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" tick={{ fill: '#91a597', fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: '#91a597', fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#17251e', border: '1px solid #40584a', borderRadius: 9, color: '#eaf1eb' }} /><Bar dataKey="Available" fill="#b9e6a2" radius={[5, 5, 0, 0]} /><Bar dataKey="Reserved" fill="#637b69" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div>
+                <div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><BarChart data={chartData} barGap={7}><CartesianGrid stroke="#e6edf4" strokeDasharray="3 3" vertical={false} /><XAxis dataKey="name" tick={{ fill: '#66768b', fontSize: 10 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: '#66768b', fontSize: 10 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: '#ffffff', border: '1px solid #dbe5ef', borderRadius: 9, color: '#172b43' }} /><Bar dataKey="Available" fill="#159b83" radius={[5, 5, 0, 0]} /><Bar dataKey="Reserved" fill="#9fb2c8" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer></div>
                 <div className="sub">Live values from the selected data source.</div>
               </section>
             </div>
@@ -262,8 +305,8 @@ export default function App() {
       {modal && <ModalShell title={modal === 'request' ? 'Create shelter request' : modal === 'stock' ? 'Add donation stock' : modal === 'claim' ? 'Claim volunteer delivery' : modal === 'pickup' ? 'Confirm item pickup' : 'Verify delivery handoff'} onClose={() => setModal(null)}>
         {modal === 'request' && <>
           <p className="modal-copy">Capture a shortage so the allocation engine can rank it transparently.</p>
-          <Field label="Shelter name" value={needForm.shelter} onChange={(v) => setNeedForm({ ...needForm, shelter: v })} />
-          <Field label="Area" value={needForm.area} onChange={(v) => setNeedForm({ ...needForm, area: v })} />
+          <Field label="Shelter name" value={needForm.shelter} onChange={(v) => setNeedForm({ ...needForm, shelter: v })} suggestions={shelterSuggestions} hint="Start typing to see previously used shelter names." />
+          <Field label="Area" value={needForm.area} onChange={(v) => setNeedForm({ ...needForm, area: v })} suggestions={areaSuggestions} hint="Choose a suggested Jaipur area or type another location." />
           <SelectField label="Aid category" value={needForm.item} onChange={(v) => setNeedForm({ ...needForm, item: v })} options={['Blanket', 'Winter Kit', 'Jacket']} />
           <div className="form-two"><Field label="Quantity needed" type="number" value={needForm.quantity} onChange={(v) => setNeedForm({ ...needForm, quantity: v })} /><Field label="People affected" type="number" value={needForm.peopleAffected} onChange={(v) => setNeedForm({ ...needForm, peopleAffected: v })} /></div>
           <div className="form-two"><SelectField label="Urgency" value={needForm.urgency} onChange={(v) => setNeedForm({ ...needForm, urgency: v })} options={['Critical', 'High', 'Medium']} /><Field label="Shortage days" type="number" value={needForm.shortageDays} onChange={(v) => setNeedForm({ ...needForm, shortageDays: v })} /></div>
@@ -271,19 +314,27 @@ export default function App() {
         </>}
         {modal === 'stock' && <>
           <p className="modal-copy">Record a donation lot that can be safely reserved for a shelter need.</p>
-          <Field label="Donation centre" value={stockForm.centre} onChange={(v) => setStockForm({ ...stockForm, centre: v })} />
-          <Field label="Area" value={stockForm.area} onChange={(v) => setStockForm({ ...stockForm, area: v })} />
+          <Field label="Donation centre" value={stockForm.centre} onChange={(v) => setStockForm({ ...stockForm, centre: v })} suggestions={donationCentreSuggestions} hint="Start typing to reuse an existing donation centre." />
+          <Field label="Area" value={stockForm.area} onChange={(v) => setStockForm({ ...stockForm, area: v })} suggestions={areaSuggestions} hint="Choose a suggested Jaipur area or type another location." />
           <SelectField label="Aid category" value={stockForm.item} onChange={(v) => setStockForm({ ...stockForm, item: v })} options={['Blanket', 'Winter Kit', 'Jacket']} />
           <Field label="Quantity" type="number" value={stockForm.quantity} onChange={(v) => setStockForm({ ...stockForm, quantity: v })} />
           <ModalActions onCancel={() => setModal(null)} onSubmit={() => void addStock()} busy={busy} submitLabel="Add donation" />
         </>}
-        {modal === 'claim' && <><p className="modal-copy">Assign yourself as the volunteer for delivery {selectedId}.</p><Field label="Volunteer name" value={volunteer} onChange={setVolunteer} /><ModalActions onCancel={() => setModal(null)} onSubmit={() => void claimDelivery()} busy={busy} submitLabel="Claim delivery" /></>}
+        {modal === 'claim' && <><p className="modal-copy">Assign yourself as the volunteer for delivery {selectedId}.</p><Field label="Volunteer name" value={volunteer} onChange={setVolunteer} suggestions={volunteerSuggestions} hint="Start typing to see volunteers already listed in the demo data." /><ModalActions onCancel={() => setModal(null)} onSubmit={() => void claimDelivery()} busy={busy} submitLabel="Claim delivery" /></>}
         {modal === 'pickup' && <><p className="modal-copy">Confirm that {selectedDelivery?.quantity} {selectedDelivery?.item.toLowerCase()}s were collected for {selectedDelivery?.shelter}.</p><ModalActions onCancel={() => setModal(null)} onSubmit={() => void pickupDelivery()} busy={busy} submitLabel="Confirm pickup" /></>}
         {modal === 'complete' && <><p className="modal-copy">Enter the one-time handoff code provided by the receiving shelter. Demo code: <b>{selectedDelivery?.verificationCode}</b></p><Field label="Handoff verification code" value={handoffCode} onChange={setHandoffCode} /><ModalActions onCancel={() => setModal(null)} onSubmit={() => void completeDelivery()} busy={busy} submitLabel="Verify handoff" /></>}
       </ModalShell>}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
+}
+
+function RoleCard({ step, title, description, icon, tone }: { step: string; title: string; description: string; icon: ReactNode; tone: string }) {
+  return <article className={`role-card ${tone}`}>
+    <div className="role-card-top"><span className="role-step">{step}</span><i className="role-icon">{icon}</i></div>
+    <h4>{title}</h4>
+    <p>{description}</p>
+  </article>;
 }
 
 function StatCard({ label, value, note, icon }: { label: string; value: string; note: string; icon: ReactNode }) {
@@ -305,8 +356,15 @@ function StatusPill({ status }: { status: string }) { return <span className={`t
 function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-title-row"><h3>{title}</h3><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={15} /></button></div>{children}</div></div>;
 }
-function Field({ label, value, onChange, type = 'text' }: { label: string; value: string; onChange: (value: string) => void; type?: string }) {
-  return <div className="field"><label>{label}</label><input type={type} min={type === 'number' ? 1 : undefined} value={value} onChange={(event) => onChange(event.target.value)} /></div>;
+function Field({ label, value, onChange, type = 'text', suggestions = [], hint }: { label: string; value: string; onChange: (value: string) => void; type?: string; suggestions?: string[]; hint?: string }) {
+  const fieldId = `field-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const listId = `${fieldId}-suggestions`;
+  return <div className="field">
+    <label htmlFor={fieldId}>{label}</label>
+    <input id={fieldId} list={suggestions.length ? listId : undefined} type={type} min={type === 'number' ? 1 : undefined} value={value} placeholder={suggestions.length ? 'Start typing for suggestions…' : ''} onChange={(event) => onChange(event.target.value)} />
+    {suggestions.length > 0 && <datalist id={listId}>{suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist>}
+    {hint && <small className="field-hint">{hint}</small>}
+  </div>;
 }
 function SelectField({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: string[] }) {
   return <div className="field"><label>{label}</label><select value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option}>{option}</option>)}</select></div>;
