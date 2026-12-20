@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REGION="\${AWS_REGION:-\${AWS_DEFAULT_REGION:-ap-south-1}}"
-API_STACK="\${API_STACK_NAME:-winterreliefhub-api}"
-WEB_STACK="\${WEB_STACK_NAME:-winterreliefhub-web-s3}"
+REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-ap-south-1}}"
+API_STACK="${API_STACK_NAME:-winterreliefhub-api}"
+WEB_STACK="${WEB_STACK_NAME:-winterreliefhub-web-s3}"
 
 for cmd in aws node npm; do
   command -v "$cmd" >/dev/null || { echo "$cmd is required."; exit 1; }
