@@ -1,0 +1,15 @@
+flowchart TB
+  U[Coordinator / Shelter / Volunteer] --> CF[CloudFront HTTPS]
+  CF --> S3[Private S3 frontend bucket]
+  U --> APIGW[API Gateway HTTP API]
+  APIGW --> L[Node.js Lambda]
+  L --> N[(DynamoDB Needs)]
+  L --> I[(DynamoDB Inventory)]
+  L --> D[(DynamoDB Deliveries)]
+  L --> CW[CloudWatch Logs]
+  SAM[AWS SAM / CloudFormation] -. provisions .-> APIGW
+  SAM -. provisions .-> L
+  SAM -. provisions .-> N
+  SAM -. provisions .-> I
+  SAM -. provisions .-> D
+  SAM -. provisions .-> CF
