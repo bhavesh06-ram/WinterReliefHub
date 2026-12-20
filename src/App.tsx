@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Activity, ArrowRight, ArrowUpRight, Boxes, Building2, CheckCircle2, ClipboardCheck,
-  ClipboardList, HeartHandshake, Home, Info, MapPin, Package, Plus, RefreshCw,
-  ShieldCheck, Truck, UserRound, Warehouse, X,
+  Activity, ArrowUpRight, Boxes, Building2, CheckCircle2, ClipboardCheck,
+  ClipboardList, HeartHandshake, Home, Info, Package, Plus, RefreshCw,
+  ShieldCheck, Truck, Warehouse, X,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from './api';
