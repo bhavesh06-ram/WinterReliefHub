@@ -13,6 +13,20 @@
 - **Operational dashboard:** open needs, available stock, active deliveries, delivered units, activity and inventory chart.
 - **AWS serverless architecture:** API Gateway HTTP API, Node.js Lambda, DynamoDB, public S3 static website hosting, IAM and CloudWatch, deployed using SAM/CloudFormation.
 
+## Role-based portal URLs
+
+The frontend exposes three separate role-focused URLs over the same shared backend:
+
+| Portal | URL path | Main responsibility |
+|---|---|---|
+| Shelter Portal | `/shelter` | Submit shelter needs and track request and delivery status for the selected demo shelter profile. |
+| Donation Centre Portal | `/donation-centre` | Record donations and view total, reserved and available stock for the selected demo centre profile. |
+| Coordinator Portal | `/coordinator` | Review all shelter requests, rank priorities, allocate stock, manage volunteer assignments, confirm pickup and verify handoffs. |
+
+Open the website root URL to choose a portal. The three routes are separate frontend workspaces, but they use the same API Gateway and DynamoDB records. In demo mode, browser local storage keeps synthetic records shared across portal routes and tabs.
+
+**Important prototype limitation:** the profile selectors are for demonstrating each role, not authentication. The routes do not enforce identity or permissions. The API is currently unauthenticated, so this is not production-ready role-based access control. A production deployment must add Amazon Cognito authentication and enforce role permissions in the backend.
+
 ## Tech stack
 
 | Layer | Technology |
