@@ -11,7 +11,7 @@
 - **Safe stock reservation:** DynamoDB conditional transactional writes prevent concurrent allocations from oversubscribing a stock lot.
 - **End-to-end dispatch:** request → allocation → volunteer claim → pickup → delivery-code verification → completion.
 - **Operational dashboard:** open needs, available stock, active deliveries, delivered units, activity and inventory chart.
-- **AWS serverless architecture:** API Gateway HTTP API, Node.js Lambda, DynamoDB, S3, CloudFront, IAM and CloudWatch, deployed using SAM/CloudFormation.
+- **AWS serverless architecture:** API Gateway HTTP API, Node.js Lambda, DynamoDB, public S3 static website hosting, IAM and CloudWatch, deployed using SAM/CloudFormation.
 
 ## Tech stack
 
@@ -21,7 +21,7 @@
 | Backend | Node.js 24 Lambda, AWS SDK for JavaScript v3 |
 | API | Amazon API Gateway HTTP API |
 | Database | Amazon DynamoDB (on-demand, encrypted at rest) |
-| Hosting | Private S3 bucket + CloudFront Origin Access Control |
+| Hosting | Public S3 static website endpoint (HTTP only; static objects are public-read) |
 | IaC | AWS SAM and CloudFormation |
 | Observability | CloudWatch Logs |
 | Tests | Vitest |
@@ -58,15 +58,26 @@ npm run build
 
 ### AWS account-plan compatibility
 
-The deployment uses Amazon API Gateway, AWS Lambda, DynamoDB, Amazon S3, CloudFront, CloudFormation and CloudWatch. These core services are listed in AWS's supported-services list for the new AWS Free Tier experience; the project does not depend on a paid-plan-only AWS service.
+The deployment uses Amazon API Gateway, AWS Lambda, DynamoDB, Amazon S3 static website hosting, CloudFormation and CloudWatch. It does not create a CloudFront distribution.
 
 A signup credit balance does not identify the selected account plan: both Free and Paid account plans receive signup credits. A Paid account plan can incur standard pay-as-you-go charges when eligible usage exceeds credits or when credits do not apply. Check the current plan and credits before deploying.
 
-The Windows deployment script now runs read-only checks for the account plan and access to CloudFormation, Lambda, DynamoDB, S3, API Gateway and CloudFront before installing packages or building the project. If AWS returns `NotSignedUp`, `OptInRequired` or `SubscriptionRequiredException`, the script stops before creating resources. This is an AWS account/service-access issue, not a reason to replace the application's supported services with a different architecture.
+The Windows deployment script runs read-only checks for the account plan and access to CloudFormation, Lambda, DynamoDB, S3 and API Gateway before building. It also checks account-level S3 Block Public Access. If `BlockPublicPolicy` or `RestrictPublicBuckets` is enabled account-wide, the script stops instead of changing account-wide security settings automatically.
 
 Official references:
 - [AWS supported services for the new signup experience](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html)
 - [Choosing an AWS Free Tier account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)
+
+### S3 static website hosting limitations and access settings
+
+This deployment intentionally avoids CloudFront because the AWS account is not yet verified for CloudFront distribution creation. The S3 website endpoint is **HTTP only** (not HTTPS), and website files are publicly readable by anyone on the internet. The bucket policy grants only `s3:GetObject`; it does not grant public listing or uploads.
+
+S3 Block Public Access is evaluated at both bucket and account level. The template disables the two bucket-level settings that would reject/restrict a public bucket policy. The deployment script checks account-level settings and stops if `BlockPublicPolicy` or `RestrictPublicBuckets` is enabled. It does not change account-wide controls automatically. Disabling those account-level settings affects public-access protection for every bucket in the account, not just this demo website. Review the risk before changing them.
+
+AWS references:
+- [S3 static website hosting permissions](https://docs.aws.amazon.com/AmazonS3/latest/userguide/WebsiteAccessPermissionsReqd.html)
+- [Account-level S3 Block Public Access](https://docs.aws.amazon.com/AmazonS3/latest/userguide/configuring-block-public-access-account.html)
+- [S3 Block Public Access evaluation](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-control-block-public-access.html)
 
 ### Windows PowerShell
 
@@ -79,7 +90,7 @@ Official references:
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1
 ```
 
-The Windows script runs frontend tests/build, builds and deploys the API stack, offers to seed clearly synthetic Jaipur demo data, builds the frontend with the deployed API URL, creates the private S3 + CloudFront stack, and uploads the frontend. It asks for an explicit confirmation before creating AWS resources.
+The Windows script runs tests, reuses the existing API stack when it is already deployed (so it does not reseed existing data), builds the frontend with the API URL, creates an S3 static website bucket and uploads the frontend. The S3 bucket allows anonymous `s3:GetObject` only. The website URL uses HTTP, not HTTPS. It asks for explicit confirmation before deployment.
 
 ### Linux, macOS or Git Bash
 
@@ -90,7 +101,7 @@ The Windows script runs frontend tests/build, builds and deploys the API stack, 
 
 Run `./scripts/verify-deployment.sh` to check API health and print the web URL. The deployment creates billable AWS resources; check current pricing and account credits before proceeding.
 
-The deployment creates an API Gateway HTTP API, Lambda function, three DynamoDB tables, CloudWatch log group(s), one S3 bucket, one CloudFront distribution and related IAM/CloudFormation resources. AWS charges may apply, especially for CloudFront requests/data transfer and resources retained after deletion. Check current AWS pricing and your account's free-tier/credit eligibility before deployment.
+The deployment creates an API Gateway HTTP API, Lambda function, three DynamoDB tables, CloudWatch log group(s), one public S3 website bucket and related IAM/CloudFormation resources. AWS charges may apply for S3 storage, requests and backend usage. The website bucket is public-read and HTTP-only; never upload secrets, personal information or private documents. Check current AWS pricing and account credits before deployment.
 
 ### Seed synthetic AWS demo records
 
@@ -120,12 +131,12 @@ The seed script writes clearly synthetic sample needs and stock to the deployed 
 
 ## Safety, privacy and production limitations
 
-- The public demo API is unauthenticated and CORS is open for hackathon convenience. Use synthetic data only. Do not put names, phone numbers, precise household locations, health data or other personal/sensitive data in this prototype.
+- The demo API is unauthenticated and CORS is open for hackathon convenience. The frontend S3 website bucket also grants the public `s3:GetObject` permission for website files and is served over HTTP only (no TLS). Use synthetic data only. Do not put names, phone numbers, precise household locations, health data, secrets, credentials or private documents in this prototype.
 - Production use requires authenticated role-based access, verified NGOs/shelters, consent, data minimization, rate limiting/WAF, audit retention, operational support, and abuse controls.
 - The delivery code is a demo acknowledgement, not proof that a real-world delivery occurred.
 - Priority scores support human review; they must not be used as an automated eligibility or human-worthiness judgement.
 - The API currently uses table scans for a small demonstration dataset. Production workloads should use access-pattern-driven keys and indexes.
-- The DynamoDB tables use a CloudFormation retention policy so deleting the API stack does not silently erase the demo records. The frontend S3 bucket must be emptied before its web stack can be deleted. Review retained data and remove resources intentionally after the event.
+- The DynamoDB tables use a CloudFormation retention policy so deleting the API stack does not silently erase demo records. The frontend S3 bucket must be emptied before its website stack can be deleted. Review and intentionally remove public website files and resources after the event.
 
 ## Demo sequence
 
