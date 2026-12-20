@@ -15,6 +15,29 @@ type Modal = 'request' | 'stock' | 'claim' | 'pickup' | 'complete' | null;
 
 const emptyNeed = { shelter: '', area: '', item: 'Blanket', quantity: '30', peopleAffected: '25', urgency: 'High', shortageDays: '1' };
 const emptyStock = { centre: '', area: '', item: 'Blanket', quantity: '40' };
+const DEMO_STORAGE_KEY = 'winterrelief-hub-demo-data';
+const SHELTER_PROFILE_KEY = 'winterrelief-hub-shelter-profile';
+const CENTRE_PROFILE_KEY = 'winterrelief-hub-centre-profile';
+
+function loadDemoData(): DashboardData {
+  try {
+    const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DashboardData>;
+      if (Array.isArray(parsed.needs) && Array.isArray(parsed.stock) && Array.isArray(parsed.deliveries)) {
+        return { needs: parsed.needs, stock: parsed.stock, deliveries: parsed.deliveries, source: 'demo' };
+      }
+    }
+  } catch {
+    // Fall back to bundled synthetic records when browser storage is unavailable or invalid.
+  }
+  return demoData;
+}
+
+function readProfile(key: string, fallback: string): string {
+  try { return window.localStorage.getItem(key) || fallback; }
+  catch { return fallback; }
+}
 
 function portalFromPath(): Portal {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -48,7 +71,7 @@ const portalDetails = {
 export default function App() {
   const [portal] = useState<Portal>(portalFromPath);
   const [tab, setTab] = useState<CoordinatorTab>('Overview');
-  const [data, setData] = useState<DashboardData>(demoData);
+  const [data, setData] = useState<DashboardData>(loadDemoData);
   const [mode, setMode] = useState<'demo' | 'aws'>('demo');
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
@@ -58,8 +81,8 @@ export default function App() {
   const [stockForm, setStockForm] = useState(emptyStock);
   const [volunteer, setVolunteer] = useState('');
   const [handoffCode, setHandoffCode] = useState('');
-  const [selectedShelter, setSelectedShelter] = useState(demoData.needs[0]?.shelter ?? '');
-  const [selectedCentre, setSelectedCentre] = useState(demoData.stock[0]?.centre ?? '');
+  const [selectedShelter, setSelectedShelter] = useState(() => readProfile(SHELTER_PROFILE_KEY, demoData.needs[0]?.shelter ?? ''));
+  const [selectedCentre, setSelectedCentre] = useState(() => readProfile(CENTRE_PROFILE_KEY, demoData.stock[0]?.centre ?? ''));
 
   function notify(message: string) { setToast(message); }
 
@@ -80,6 +103,34 @@ export default function App() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (mode !== 'demo') return;
+    try { window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(data)); } catch {
+      // Demo mode still works in memory when browser storage is unavailable.
+    }
+  }, [data, mode]);
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== DEMO_STORAGE_KEY || !event.newValue) return;
+      try {
+        const next = JSON.parse(event.newValue) as Partial<DashboardData>;
+        if (Array.isArray(next.needs) && Array.isArray(next.stock) && Array.isArray(next.deliveries)) {
+          setData({ needs: next.needs, stock: next.stock, deliveries: next.deliveries, source: 'demo' });
+          setMode('demo');
+        }
+      } catch {
+        // Ignore malformed cross-tab demo data.
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  useEffect(() => {
+    try { window.localStorage.setItem(SHELTER_PROFILE_KEY, selectedShelter); } catch { /* optional profile persistence */ }
+  }, [selectedShelter]);
+  useEffect(() => {
+    try { window.localStorage.setItem(CENTRE_PROFILE_KEY, selectedCentre); } catch { /* optional profile persistence */ }
+  }, [selectedCentre]);
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(''), 3400);
