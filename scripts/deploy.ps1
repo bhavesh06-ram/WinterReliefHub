@@ -66,14 +66,28 @@ $serviceChecks = @(
 $blockedServices = @()
 foreach ($check in $serviceChecks) {
     $awsArgs = $check.Args
-    $probeOutput = & aws @awsArgs 2>&1
-    $probeExitCode = $LASTEXITCODE
-    if ($probeExitCode -eq 0) {
-        Write-Host "  OK  $($check.Name)" -ForegroundColor Green
-    } else {
-        $detail = ($probeOutput | Out-String).Trim()
-        Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
-        $blockedServices += $check.Name
+    # In Windows PowerShell 5.1, native stderr can become a terminating
+    # NativeCommandError when ErrorActionPreference is Stop. Redirect stderr
+    # to a temporary file so expected access-denied probes can be evaluated.
+    $stderrFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stderr.txt')
+    try {
+        $probeOutput = & aws @awsArgs 2> $stderrFile
+        $probeExitCode = $LASTEXITCODE
+        $stderrText = ''
+        if (Test-Path $stderrFile) {
+            $stderrText = (Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue)
+        }
+
+        if ($probeExitCode -eq 0) {
+            Write-Host "  OK  $($check.Name)" -ForegroundColor Green
+        } else {
+            $detail = (($stderrText + [Environment]::NewLine + ($probeOutput | Out-String)).Trim())
+            if (-not $detail) { $detail = "AWS CLI exited with code $probeExitCode and returned no error text." }
+            Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
+            $blockedServices += $check.Name
+        }
+    } finally {
+        Remove-Item -Path $stderrFile -Force -ErrorAction SilentlyContinue
     }
 }
 if ($blockedServices.Count -gt 0) {
