@@ -42,6 +42,52 @@ Write-Host "AWS account: $($identity.Account)"
 Write-Host "Caller ARN:   $($identity.Arn)" -ForegroundColor Yellow
 
 Write-Host ''
+Write-Host 'Checking AWS account plan...' -ForegroundColor Cyan
+$planJson = & aws freetier get-account-plan-state --region us-east-1 --output json
+Assert-ExitCode 'AWS account plan check'
+$plan = $planJson | ConvertFrom-Json
+Write-Host "Account plan: $($plan.accountPlanType)"
+Write-Host "Plan status:  $($plan.accountPlanStatus)"
+Write-Host "Credits:      $($plan.accountPlanRemainingCredits.amount) $($plan.accountPlanRemainingCredits.unit)"
+if ($plan.accountPlanStatus -ne 'ACTIVE') {
+    Write-Host 'Note: AWS reports that the account plan has not reached ACTIVE status.' -ForegroundColor Yellow
+}
+
+Write-Host ''
+Write-Host 'Checking read-only access to the AWS services used by this project...' -ForegroundColor Cyan
+$serviceChecks = @(
+    @{ Name = 'CloudFormation'; Args = @('cloudformation', 'list-stacks', '--region', $Region, '--max-items', '1', '--output', 'json') },
+    @{ Name = 'Lambda';         Args = @('lambda', 'list-functions', '--region', $Region, '--max-items', '1', '--output', 'json') },
+    @{ Name = 'DynamoDB';       Args = @('dynamodb', 'list-tables', '--region', $Region, '--limit', '1', '--output', 'json') },
+    @{ Name = 'S3';             Args = @('s3api', 'list-buckets', '--region', $Region, '--output', 'json') },
+    @{ Name = 'API Gateway';    Args = @('apigatewayv2', 'get-apis', '--region', $Region, '--max-results', '1', '--output', 'json') },
+    @{ Name = 'CloudFront';     Args = @('cloudfront', 'list-distributions', '--max-items', '1', '--output', 'json') }
+)
+$blockedServices = @()
+foreach ($check in $serviceChecks) {
+    $awsArgs = $check.Args
+    $probeOutput = & aws @awsArgs 2>&1
+    $probeExitCode = $LASTEXITCODE
+    if ($probeExitCode -eq 0) {
+        Write-Host "  OK  $($check.Name)" -ForegroundColor Green
+    } else {
+        $detail = ($probeOutput | Out-String).Trim()
+        Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
+        $blockedServices += $check.Name
+    }
+}
+if ($blockedServices.Count -gt 0) {
+    Write-Host ''
+    Write-Host 'AWS deployment stopped before npm install/build or resource creation.' -ForegroundColor Red
+    Write-Host "Services unavailable to this CLI session: $($blockedServices -join ', ')" -ForegroundColor Red
+    Write-Host 'The project uses services listed as supported in the new AWS Free Tier experience: API Gateway, CloudFront, DynamoDB, S3, CloudFormation and Lambda.' -ForegroundColor Yellow
+    Write-Host 'Changing the application architecture to another AWS service will not fix an account-level NotSignedUp / OptInRequired / SubscriptionRequiredException response.' -ForegroundColor Yellow
+    Write-Host 'Complete the AWS account/service activation process or contact AWS Account and Billing Support. Do not upgrade the plan just to bypass this error.' -ForegroundColor Yellow
+    throw 'AWS service-access preflight failed. No project resources were created or changed.'
+}
+
+Write-Host ''
+
 Write-Host 'The deployment will create or update:' -ForegroundColor Yellow
 Write-Host ' - 1 API Gateway HTTP API'
 Write-Host ' - 1 AWS Lambda function and a CloudWatch log group'
