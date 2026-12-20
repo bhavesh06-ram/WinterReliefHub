@@ -95,7 +95,7 @@ export default function App() {
       setMode('aws');
     } catch (error) {
       setMode('demo');
-      notify(error instanceof Error ? \`AWS API unavailable; using demo mode (\${error.message})\` : 'AWS API unavailable; using demo mode');
+      notify(error instanceof Error ? `AWS API unavailable; using demo mode (${error.message})` : 'AWS API unavailable; using demo mode');
     } finally {
       setBusy(false);
     }
@@ -201,7 +201,7 @@ export default function App() {
         await refresh();
       } else {
         const created: ShelterNeed = {
-          id: \`DEMO-\${Math.floor(Date.now() / 1000)}\`, shelter: needForm.shelter.trim(), area: needForm.area.trim(),
+          id: `DEMO-${Math.floor(Date.now() / 1000)}`, shelter: needForm.shelter.trim(), area: needForm.area.trim(),
           item: needForm.item, quantity, peopleAffected, urgency: needForm.urgency as ShelterNeed['urgency'],
           shortageDays, status: 'OPEN', createdAt: new Date().toISOString(),
         };
@@ -225,7 +225,7 @@ export default function App() {
         await refresh();
       } else {
         const item: StockItem = {
-          id: \`DEMO-STK-\${Date.now()}\`, centre: stockForm.centre.trim(), area: stockForm.area.trim(),
+          id: `DEMO-STK-${Date.now()}`, centre: stockForm.centre.trim(), area: stockForm.area.trim(),
           item: stockForm.item, quantity, reserved: 0,
         };
         updateLocal((previous) => ({ ...previous, stock: [item, ...previous.stock] }));
@@ -243,10 +243,10 @@ export default function App() {
         await api.allocate(need.id); await refresh();
       } else {
         const candidate = stock.find((item) => item.item.toLowerCase() === need.item.toLowerCase() && item.quantity - item.reserved >= need.quantity);
-        if (!candidate) throw new Error(\`Not enough unreserved \${need.item.toLowerCase()} inventory for this request.\`);
+        if (!candidate) throw new Error(`Not enough unreserved ${need.item.toLowerCase()} inventory for this request.`);
         const nextStock = reserveStock(candidate, need.quantity);
         const delivery: Delivery = {
-          id: \`DEMO-DLV-\${Date.now()}\`, needId: need.id, stockId: candidate.id, shelter: need.shelter,
+          id: `DEMO-DLV-${Date.now()}`, needId: need.id, stockId: candidate.id, shelter: need.shelter,
           volunteer: 'Unassigned', item: need.item, quantity: need.quantity, status: 'ASSIGNED',
           eta: 'Awaiting volunteer', verificationCode: String(Math.floor(1000 + Math.random() * 9000)), createdAt: new Date().toISOString(),
         };
@@ -257,7 +257,7 @@ export default function App() {
           deliveries: [delivery, ...previous.deliveries],
         }));
       }
-      notify(\`Stock reserved and delivery created for \${need.shelter}.\`);
+      notify(`Stock reserved and delivery created for ${need.shelter}.`);
     } catch (error) { notify(error instanceof Error ? error.message : 'Allocation failed'); }
     finally { setBusy(false); }
   }
@@ -331,7 +331,7 @@ export default function App() {
           <a href="/coordinator" className={portal === 'coordinator' ? 'active' : ''}>Coordinator</a>
         </nav>
         <div className="top-actions">
-          <span className={\`pill \${mode === 'aws' ? 'live-pill' : 'sample-pill'}\`}>● {mode === 'aws' ? 'AWS CONNECTED' : 'SYNTHETIC DEMO DATA'}</span>
+          <span className={`pill ${mode === 'aws' ? 'live-pill' : 'sample-pill'}`}>● {mode === 'aws' ? 'AWS CONNECTED' : 'SYNTHETIC DEMO DATA'}</span>
           <button className="icon-button" aria-label="Refresh data" onClick={() => void refresh()} disabled={busy}><RefreshCw size={15} className={busy ? 'spin' : ''} /></button>
         </div>
       </header>
@@ -547,7 +547,7 @@ export default function App() {
 function PortalCard({ href, step, title, audience, description, icon, tone, action }: {
   href: string; step: string; title: string; audience: string; description: string; icon: ReactNode; tone: string; action: string;
 }) {
-  return <a className={\`portal-card \${tone}\`} href={href}>
+  return <a className={`portal-card ${tone}`} href={href}>
     <div className="portal-card-top"><span>{step}</span><i>{icon}</i></div>
     <div className="portal-audience">{audience}</div>
     <h3>{title}</h3><p>{description}</p>
@@ -558,7 +558,7 @@ function PortalCard({ href, step, title, audience, description, icon, tone, acti
 function PortalHeading({ title, subtitle, audience, responsibility, icon, tone }: {
   title: string; subtitle: string; audience: string; responsibility: string; icon: ReactNode; tone: string;
 }) {
-  return <section className={\`portal-heading \${tone}\`}>
+  return <section className={`portal-heading ${tone}`}>
     <div className="portal-heading-icon">{icon}</div>
     <div className="portal-heading-copy"><div className="eyebrow">{audience}</div><h2>{title}</h2><p>{subtitle}</p><div className="portal-responsibility">{responsibility}</div></div>
     <span className="role-chip">ROLE WORKSPACE</span>
@@ -573,7 +573,7 @@ function PriorityRow({ need, rank, onAllocate, busy }: { need: ShelterNeed; rank
 }
 function StockBar({ item }: { item: StockItem }) {
   const free = Math.max(0, item.quantity - item.reserved);
-  return <div className="stock-row"><div className="stock-row-label"><span>{item.item} · {item.centre}</span><b>{free} available</b></div><div className="progress-track"><i style={{ width: \`\${item.quantity > 0 ? (free / item.quantity) * 100 : 0}%\` }} /></div><div className="sub">{item.area} · {item.reserved} reserved of {item.quantity}</div></div>;
+  return <div className="stock-row"><div className="stock-row-label"><span>{item.item} · {item.centre}</span><b>{free} available</b></div><div className="progress-track"><i style={{ width: `${item.quantity > 0 ? (free / item.quantity) * 100 : 0}%` }} /></div><div className="sub">{item.area} · {item.reserved} reserved of {item.quantity}</div></div>;
 }
 function ActivityRow({ delivery }: { delivery: Delivery }) {
   const label = delivery.status === 'DELIVERED' ? 'Handoff verified' : delivery.status === 'PICKED_UP' || delivery.status === 'IN_DELIVERY' ? 'Pickup confirmed' : 'Delivery task created';
@@ -589,16 +589,16 @@ function DeliveryProgress({ delivery }: { delivery: Delivery }) {
     <div className="sub">Volunteer: {delivery.volunteer} · {delivery.eta}</div>
   </div>;
 }
-function UrgencyPill({ urgency }: { urgency: string }) { return <span className={\`tag \${urgency.toLowerCase()}\`}>{urgency}</span>; }
-function StatusPill({ status }: { status: string }) { return <span className={\`tag status-\${status.toLowerCase()}\`}>{status.replaceAll('_', ' ')}</span>; }
+function UrgencyPill({ urgency }: { urgency: string }) { return <span className={`tag ${urgency.toLowerCase()}`}>{urgency}</span>; }
+function StatusPill({ status }: { status: string }) { return <span className={`tag status-${status.toLowerCase()}`}>{status.replaceAll('_', ' ')}</span>; }
 function ModalShell({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><div className="modal" role="dialog" aria-modal="true" aria-label={title}><div className="modal-title-row"><h3>{title}</h3><button className="icon-button" aria-label="Close dialog" onClick={onClose}><X size={15} /></button></div>{children}</div></div>;
 }
 function Field({ label, value, onChange, type = 'text', suggestions = [], hint }: {
   label: string; value: string; onChange: (value: string) => void; type?: string; suggestions?: string[]; hint?: string;
 }) {
-  const fieldId = \`field-\${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}\`;
-  const listId = \`\${fieldId}-suggestions\`;
+  const fieldId = `field-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+  const listId = `${fieldId}-suggestions`;
   return <div className="field">
     <label htmlFor={fieldId}>{label}</label>
     <input id={fieldId} list={suggestions.length ? listId : undefined} type={type} min={type === 'number' ? 0 : undefined} value={value} placeholder={suggestions.length ? 'Start typing for suggestions…' : ''} onChange={(event) => onChange(event.target.value)} />
