@@ -1,9 +1,10 @@
 $ErrorActionPreference = 'Stop'
 
-# Native Windows PowerShell deployment for WinterRelief Hub.
+# Windows PowerShell deployment: API Gateway + Lambda + DynamoDB + public S3 website.
+# The frontend is HTTP-only and its static files are publicly readable.
 $Region = 'ap-south-1'
 $ApiStack = 'winterreliefhub-api'
-$WebStack = 'winterreliefhub-web'
+$WebStack = 'winterreliefhub-web-s3'
 
 function Assert-Command([string]$Name) {
     if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -13,6 +14,24 @@ function Assert-Command([string]$Name) {
 function Assert-ExitCode([string]$Step) {
     if ($LASTEXITCODE -ne 0) {
         throw "$Step failed with exit code $LASTEXITCODE. No later deployment steps were run."
+    }
+}
+function Invoke-AwsCaptured([string[]]$Arguments) {
+    $stdoutFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stdout.txt')
+    $stderrFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stderr.txt')
+    try {
+        $process = Start-Process -FilePath $script:AwsExe -ArgumentList $Arguments -PassThru -Wait -NoNewWindow -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+        $stdoutText = ''
+        $stderrText = ''
+        if (Test-Path $stdoutFile) { $stdoutText = Get-Content -Path $stdoutFile -Raw -ErrorAction SilentlyContinue }
+        if (Test-Path $stderrFile) { $stderrText = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue }
+        return [PSCustomObject]@{
+            ExitCode = $process.ExitCode
+            StdOut = [string]$stdoutText
+            StdErr = [string]$stderrText
+        }
+    } finally {
+        Remove-Item -Path $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
     }
 }
 function Get-StackOutput([string]$StackName, [string]$OutputKey) {
@@ -26,8 +45,9 @@ function Get-StackOutput([string]$StackName, [string]$OutputKey) {
 }
 
 Write-Host ''
-Write-Host '=== WinterRelief Hub: Windows deployment ===' -ForegroundColor Cyan
-foreach ($tool in @('aws', 'sam', 'node', 'npm')) { Assert-Command $tool }
+Write-Host '=== WinterRelief Hub: Windows deployment (S3 website) ===' -ForegroundColor Cyan
+foreach ($tool in @('aws', 'node', 'npm')) { Assert-Command $tool }
+$script:AwsExe = (Get-Command aws -ErrorAction Stop).Source
 
 foreach ($file in @('template.yaml', 'web.yaml', 'package.json', 'backend/index.js', 'scripts/seed-demo.mjs')) {
     if (-not (Test-Path $file)) { throw "Missing project file: $file. Run this script from the project root." }
@@ -60,59 +80,62 @@ $serviceChecks = @(
     @{ Name = 'Lambda';         Args = @('lambda', 'list-functions', '--region', $Region, '--max-items', '1', '--output', 'json') },
     @{ Name = 'DynamoDB';       Args = @('dynamodb', 'list-tables', '--region', $Region, '--limit', '1', '--output', 'json') },
     @{ Name = 'S3';             Args = @('s3api', 'list-buckets', '--region', $Region, '--output', 'json') },
-    @{ Name = 'API Gateway';    Args = @('apigatewayv2', 'get-apis', '--region', $Region, '--max-results', '1', '--output', 'json') },
-    @{ Name = 'CloudFront';     Args = @('cloudfront', 'list-distributions', '--max-items', '1', '--output', 'json') }
+    @{ Name = 'API Gateway';    Args = @('apigatewayv2', 'get-apis', '--region', $Region, '--max-results', '1', '--output', 'json') }
 )
 $blockedServices = @()
-$AwsExe = (Get-Command aws -ErrorAction Stop).Source
 foreach ($check in $serviceChecks) {
-    $stdoutFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stdout.txt')
-    $stderrFile = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString() + '.aws-stderr.txt')
-    try {
-        # Run AWS CLI as a child process. This keeps native stderr outside the
-        # Windows PowerShell 5.1 error stream, even when ErrorActionPreference=Stop.
-        $process = Start-Process -FilePath $AwsExe -ArgumentList $check.Args -PassThru -Wait -NoNewWindow -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
-        $stdoutText = ''
-        $stderrText = ''
-        if (Test-Path $stdoutFile) { $stdoutText = Get-Content -Path $stdoutFile -Raw -ErrorAction SilentlyContinue }
-        if (Test-Path $stderrFile) { $stderrText = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue }
-
-        if ($process.ExitCode -eq 0) {
-            Write-Host "  OK  $($check.Name)" -ForegroundColor Green
-        } else {
-            $detail = ($stderrText + [Environment]::NewLine + $stdoutText).Trim()
-            if (-not $detail) { $detail = "AWS CLI exited with code $($process.ExitCode) and returned no error text." }
-            Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
-            $blockedServices += $check.Name
-        }
-    } finally {
-        Remove-Item -Path $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
+    $probe = Invoke-AwsCaptured -Arguments $check.Args
+    if ($probe.ExitCode -eq 0) {
+        Write-Host "  OK  $($check.Name)" -ForegroundColor Green
+    } else {
+        $detail = ($probe.StdErr + [Environment]::NewLine + $probe.StdOut).Trim()
+        if (-not $detail) { $detail = "AWS CLI exited with code $($probe.ExitCode) and returned no error text." }
+        Write-Host "  FAIL $($check.Name): $detail" -ForegroundColor Red
+        $blockedServices += $check.Name
     }
 }
 if ($blockedServices.Count -gt 0) {
     Write-Host ''
-    Write-Host 'AWS deployment stopped before npm install/build or resource creation.' -ForegroundColor Red
+    Write-Host 'AWS deployment stopped before build or resource creation.' -ForegroundColor Red
     Write-Host "Services unavailable to this CLI session: $($blockedServices -join ', ')" -ForegroundColor Red
-    Write-Host 'The project uses services listed as supported in the new AWS Free Tier experience: API Gateway, CloudFront, DynamoDB, S3, CloudFormation and Lambda.' -ForegroundColor Yellow
-    Write-Host 'Changing the application architecture to another AWS service will not fix an account-level NotSignedUp / OptInRequired / SubscriptionRequiredException response.' -ForegroundColor Yellow
-    Write-Host 'Complete the AWS account/service activation process or contact AWS Account and Billing Support. Do not upgrade the plan just to bypass this error.' -ForegroundColor Yellow
     Write-Host 'Stopped safely. No project resources were created or changed.' -ForegroundColor Yellow
     exit 2
 }
 
 Write-Host ''
+Write-Host 'Checking account-level S3 Block Public Access settings...' -ForegroundColor Cyan
+$accountPab = Invoke-AwsCaptured -Arguments @('s3control', 'get-public-access-block', '--account-id', $identity.Account, '--region', $Region, '--output', 'json')
+if ($accountPab.ExitCode -eq 0) {
+    $pab = ($accountPab.StdOut | ConvertFrom-Json).PublicAccessBlockConfiguration
+    Write-Host "  BlockPublicPolicy:     $($pab.BlockPublicPolicy)"
+    Write-Host "  RestrictPublicBuckets: $($pab.RestrictPublicBuckets)"
+    if ($pab.BlockPublicPolicy -or $pab.RestrictPublicBuckets) {
+        Write-Host ''
+        Write-Host 'The account-level S3 settings currently block public bucket policies.' -ForegroundColor Red
+        Write-Host 'The S3 website needs a public s3:GetObject bucket policy. This script will NOT change account-wide security settings automatically.' -ForegroundColor Yellow
+        Write-Host 'Review the account-level setting first. If changed, it affects public-access controls for all buckets in this AWS account.' -ForegroundColor Yellow
+        exit 2
+    }
+} elseif ($accountPab.StdErr -match 'NoSuchPublicAccessBlockConfiguration|does not have a public access block configuration') {
+    Write-Host '  No account-level S3 Block Public Access configuration is set.' -ForegroundColor Yellow
+} else {
+    $detail = ($accountPab.StdErr + [Environment]::NewLine + $accountPab.StdOut).Trim()
+    Write-Host "Could not verify account-level S3 public access settings: $detail" -ForegroundColor Red
+    Write-Host 'Stopped safely rather than changing account-wide security controls.' -ForegroundColor Yellow
+    exit 2
+}
 
-Write-Host 'The deployment will create or update:' -ForegroundColor Yellow
-Write-Host ' - 1 API Gateway HTTP API'
-Write-Host ' - 1 AWS Lambda function and a CloudWatch log group'
-Write-Host ' - 3 DynamoDB on-demand tables (retained if the API stack is deleted)'
-Write-Host ' - 1 private S3 frontend bucket'
-Write-Host ' - 1 CloudFront distribution and Origin Access Control'
-Write-Host ' - Supporting CloudFormation and IAM resources'
 Write-Host ''
-Write-Host 'AWS charges may apply. CloudFront deployment, data transfer, API requests and storage can incur costs. Review your AWS credits and pricing before proceeding.' -ForegroundColor Yellow
-$confirm = Read-Host 'Type YES to run tests and begin deployment'
-if ($confirm -cne 'YES') { Write-Host 'Cancelled. No AWS resources were created.'; exit 0 }
+Write-Host 'The frontend will be hosted directly by S3 Static Website Hosting:' -ForegroundColor Yellow
+Write-Host ' - S3 website endpoint over HTTP only (no HTTPS)'
+Write-Host ' - Static website files will be publicly readable (s3:GetObject only)'
+Write-Host ' - No CloudFront distribution will be created'
+Write-Host ' - Backend API Gateway, Lambda and DynamoDB stack will be reused if already deployed'
+Write-Host ''
+Write-Host 'Do not upload secrets, private documents, personal information or real shelter/volunteer data.' -ForegroundColor Yellow
+Write-Host 'AWS charges may apply for S3 storage, requests, API usage and other resources.' -ForegroundColor Yellow
+$confirm = Read-Host 'Type YES to run tests and deploy/update the S3 website'
+if ($confirm -cne 'YES') { Write-Host 'Cancelled. No resources were created or changed.'; exit 0 }
 
 Write-Host ''
 Write-Host 'Installing frontend dependencies...' -ForegroundColor Cyan
@@ -125,31 +148,48 @@ Write-Host 'Running project tests...' -ForegroundColor Cyan
 Assert-ExitCode 'npm test'
 
 Write-Host ''
-Write-Host 'Checking frontend build before creating AWS resources...' -ForegroundColor Cyan
-& npm run build
-Assert-ExitCode 'Initial frontend build'
+Write-Host 'Checking whether the API stack already exists...' -ForegroundColor Cyan
+$apiStackCheck = Invoke-AwsCaptured -Arguments @('cloudformation', 'describe-stacks', '--stack-name', $ApiStack, '--region', $Region, '--output', 'json')
+$seedNewApi = $false
+if ($apiStackCheck.ExitCode -eq 0) {
+    $apiStackData = $apiStackCheck.StdOut | ConvertFrom-Json
+    $apiStatus = $apiStackData.Stacks[0].StackStatus
+    if ($apiStatus -notin @('CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE')) {
+        throw "Existing API stack is in status '$apiStatus'. Resolve it before continuing."
+    }
+    $apiOutput = $apiStackData.Stacks[0].Outputs | Where-Object { $_.OutputKey -eq 'ApiUrl' } | Select-Object -First 1
+    if (-not $apiOutput.OutputValue) { throw "API stack '$ApiStack' does not contain the ApiUrl output." }
+    $ApiUrl = $apiOutput.OutputValue
+    Write-Host "Reusing existing API stack ($apiStatus): $ApiUrl" -ForegroundColor Green
+} elseif (($apiStackCheck.StdErr + $apiStackCheck.StdOut) -match 'does not exist|Stack with id .* does not exist') {
+    Write-Host 'API stack not found. Deploying the backend for the first time...' -ForegroundColor Cyan
+    Assert-Command 'sam'
+    Write-Host ''
+    Write-Host 'Building the Lambda package...' -ForegroundColor Cyan
+    & sam build --template-file template.yaml
+    Assert-ExitCode 'SAM build'
 
-Write-Host ''
-Write-Host 'Building the Lambda package...' -ForegroundColor Cyan
-& sam build --template-file template.yaml
-Assert-ExitCode 'SAM build'
-
-Write-Host ''
-Write-Host 'Deploying the API stack. SAM will show a change set for approval...' -ForegroundColor Cyan
-& sam deploy --template-file .aws-sam/build/template.yaml --stack-name $ApiStack --region $Region --resolve-s3 --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
-Assert-ExitCode 'SAM API deployment'
-
-$ApiUrl = Get-StackOutput -StackName $ApiStack -OutputKey 'ApiUrl'
-Write-Host ''
-Write-Host "API deployed: $ApiUrl" -ForegroundColor Green
-
-$seed = Read-Host 'Seed the AWS DynamoDB tables with clearly synthetic Jaipur demo records? Type YES to seed (recommended)'
-if ($seed -ceq 'YES') {
-    Write-Host 'Writing synthetic demo records...' -ForegroundColor Cyan
-    & node scripts/seed-demo.mjs
-    Assert-ExitCode 'Seed synthetic demo records'
+    Write-Host ''
+    Write-Host 'Deploying the API stack...' -ForegroundColor Cyan
+    & sam deploy --template-file .aws-sam/build/template.yaml --stack-name $ApiStack --region $Region --resolve-s3 --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset
+    Assert-ExitCode 'SAM API deployment'
+    $ApiUrl = Get-StackOutput -StackName $ApiStack -OutputKey 'ApiUrl'
+    $seedNewApi = $true
+    Write-Host "API deployed: $ApiUrl" -ForegroundColor Green
 } else {
-    Write-Host 'Skipped demo data. The AWS dashboard will be empty until records are added.' -ForegroundColor Yellow
+    $detail = ($apiStackCheck.StdErr + [Environment]::NewLine + $apiStackCheck.StdOut).Trim()
+    throw "Could not inspect API stack '$ApiStack': $detail"
+}
+
+if ($seedNewApi) {
+    $seed = Read-Host 'Seed the DynamoDB tables with synthetic Jaipur demo records? Type YES to seed (recommended)'
+    if ($seed -ceq 'YES') {
+        Write-Host 'Writing synthetic demo records...' -ForegroundColor Cyan
+        & node scripts/seed-demo.mjs
+        Assert-ExitCode 'Seed synthetic demo records'
+    } else {
+        Write-Host 'Skipped demo data.' -ForegroundColor Yellow
+    }
 }
 
 Write-Host ''
@@ -163,28 +203,40 @@ try {
 }
 
 Write-Host ''
-Write-Host 'Deploying private S3 + CloudFront frontend stack...' -ForegroundColor Cyan
+Write-Host "Deploying S3 static website stack '$WebStack'..." -ForegroundColor Cyan
+$webStackCheck = Invoke-AwsCaptured -Arguments @('cloudformation', 'describe-stacks', '--stack-name', $WebStack, '--region', $Region, '--output', 'json')
+if ($webStackCheck.ExitCode -eq 0) {
+    $webStackData = $webStackCheck.StdOut | ConvertFrom-Json
+    $webStatus = $webStackData.Stacks[0].StackStatus
+    if ($webStatus -eq 'ROLLBACK_COMPLETE') {
+        Write-Host 'Removing the previously rolled-back empty S3 website stack...' -ForegroundColor Yellow
+        & aws cloudformation delete-stack --stack-name $WebStack --region $Region
+        Assert-ExitCode 'Delete rolled-back website stack'
+        & aws cloudformation wait stack-delete-complete --stack-name $WebStack --region $Region
+        Assert-ExitCode 'Wait for rolled-back website stack deletion'
+    } elseif ($webStatus -notin @('CREATE_COMPLETE', 'UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE')) {
+        throw "Existing S3 website stack is in status '$webStatus'. Resolve it before continuing."
+    }
+} elseif (($webStackCheck.StdErr + $webStackCheck.StdOut) -notmatch 'does not exist|Stack with id .* does not exist') {
+    $detail = ($webStackCheck.StdErr + [Environment]::NewLine + $webStackCheck.StdOut).Trim()
+    throw "Could not inspect website stack '$WebStack': $detail"
+}
+
 & aws cloudformation deploy --template-file web.yaml --stack-name $WebStack --region $Region --no-fail-on-empty-changeset
-Assert-ExitCode 'Frontend CloudFormation deployment'
+Assert-ExitCode 'S3 website CloudFormation deployment'
 
 $Bucket = Get-StackOutput -StackName $WebStack -OutputKey 'FrontendBucketName'
-$DistributionId = Get-StackOutput -StackName $WebStack -OutputKey 'CloudFrontDistributionId'
 $FrontendUrl = Get-StackOutput -StackName $WebStack -OutputKey 'FrontendUrl'
 
 Write-Host ''
-Write-Host 'Uploading frontend files to private S3 bucket...' -ForegroundColor Cyan
-& aws s3 sync dist/ "s3://$Bucket" --delete --region $Region
+Write-Host 'Uploading frontend files to S3...' -ForegroundColor Cyan
+& aws s3 sync dist/ "s3://$Bucket" --delete --region $Region --cache-control 'no-cache, max-age=0'
 Assert-ExitCode 'Frontend S3 upload'
 
 Write-Host ''
-Write-Host 'Creating CloudFront cache invalidation...' -ForegroundColor Cyan
-& aws cloudfront create-invalidation --distribution-id $DistributionId --paths '/*' | Out-Host
-Assert-ExitCode 'CloudFront invalidation'
-
-Write-Host ''
 Write-Host '=== Deployment commands completed ===' -ForegroundColor Green
-Write-Host "Frontend: $FrontendUrl" -ForegroundColor Green
-Write-Host "API:      $ApiUrl" -ForegroundColor Green
-Write-Host 'CloudFront may take additional time to finish global distribution propagation.'
+Write-Host "Frontend (HTTP only): $FrontendUrl" -ForegroundColor Green
+Write-Host "API:                  $ApiUrl" -ForegroundColor Green
+Write-Host 'The S3 website bucket is public-read for website files. Do not store sensitive data in it.'
 Write-Host "Verify the API with: Invoke-RestMethod '$ApiUrl/health'"
-Write-Host 'Open the frontend URL above after CloudFront deployment completes.'
+Write-Host "Open the frontend URL above in your browser."
